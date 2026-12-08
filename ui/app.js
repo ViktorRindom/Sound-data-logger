@@ -6,7 +6,8 @@ const context = canvas.getContext("2d");
 const state = {
   samples: [], displayed: [], paused: false, connected: false,
   polling: false, busy: false, clearing: false, generation: 0,
-  range: "unknown", frequency: "unknown", weighting: "unknown"
+  range: "unknown", frequency: "unknown", weighting: "unknown",
+  recordings: [], viewing: null, downloading: false
 };
 let api;
 
@@ -176,13 +177,40 @@ function measurementImage() {
 }
 
 let feedbackTimer;
-function copyFeedback(text, isError = false) {
+function toast(text, isError = false) {
   const feedback = $("copy-feedback");
   clearTimeout(feedbackTimer);
   feedback.textContent = text;
   feedback.className = `copy-feedback${isError ? " error" : ""}`;
   feedback.hidden = false;
   if (!isError) feedbackTimer = setTimeout(() => { feedback.hidden = true; }, 4000);
+}
+
+function renderRecordings() {
+  const list = $("recordings");
+  list.replaceChildren();
+  list.hidden = state.recordings.length === 0;
+  state.recordings.forEach((recording, index) => {
+    const item = document.createElement("button");
+    item.className = "recording-item";
+    const title = document.createElement("strong");
+    title.textContent = recording.start || "Unknown start time";
+    const detail = document.createElement("span");
+    detail.textContent = `${recording.samples.length} samples · dB${recording.weighting} · every ${recording.interval_seconds}s`;
+    item.append(title, detail);
+    item.addEventListener("click", () => viewRecording(index));
+    list.append(item);
+  });
+}
+
+function viewRecording(index) {
+  const recording = state.recordings[index];
+  state.paused = true;
+  state.viewing = recording.start || "from the meter";
+  state.displayed = recording.samples.slice();
+  refreshDisplay();
+  updateControls();
+  message(`Viewing recording ${state.viewing}. Press Resume for live readings.`);
 }
 
 function updateControls() {
@@ -194,6 +222,7 @@ function updateControls() {
   $("pause-label").textContent = state.paused ? "Resume" : "Pause";
   $("icon-pause").toggleAttribute("hidden", state.paused);
   $("icon-play").toggleAttribute("hidden", !state.paused);
+  $("download").disabled = !state.connected || state.downloading;
 }
 
 async function refreshPorts() {
@@ -236,9 +265,21 @@ async function poll() {
       $("current").textContent = number(state.samples[state.samples.length - 1][1]);
       if (!state.paused) { state.displayed = state.samples.slice(); refreshDisplay(); }
     }
+    state.downloading = update.downloading;
+    if (update.download_error) toast(`Download failed: ${update.download_error}`, true);
+    if (update.recordings) {
+      state.recordings = update.recordings;
+      renderRecordings();
+      toast(update.recordings.length
+        ? `Downloaded ${update.recordings.length} recording${update.recordings.length === 1 ? "" : "s"}.`
+        : "The meter has no stored recordings.");
+    }
     if (update.error) {
       connectionStatus("Connection error", "error");
       message(`Meter error: ${update.error}`, "error");
+    } else if (update.connected && update.downloading) {
+      connectionStatus("Downloading", "connected");
+      message("Downloading recordings from the meter…");
     } else if (update.connected && update.waiting) {
       connectionStatus("Waiting for data", "error");
       message("No readings for 5 seconds. Check the meter and press SETUP while it is on.", "warning");
@@ -247,10 +288,14 @@ async function poll() {
       message("Connected. Waiting for the first display reading.");
     } else if (update.connected) {
       connectionStatus(state.paused ? "Paused · buffering" : "Connected", "connected");
-      message(["UNDER", "OVER"].includes(update.range)
-        ? `Meter reports ${update.range}. Adjust LEVEL; readings outside the selected range are unreliable.`
-        : state.paused ? "Plot paused. New readings are buffered until Resume." : "Receiving live display readings.",
-        ["UNDER", "OVER"].includes(update.range) ? "warning" : "");
+      message(state.paused && state.viewing
+        ? `Viewing recording ${state.viewing}. Press Resume for live readings.`
+        : ["UNDER", "OVER"].includes(update.range)
+          ? `Meter reports ${update.range}. Adjust LEVEL; readings outside the selected range are unreliable.`
+          : state.paused
+            ? "Plot paused. New readings are buffered until Resume."
+            : "Receiving live display readings.",
+        !(state.paused && state.viewing) && ["UNDER", "OVER"].includes(update.range) ? "warning" : "");
     } else {
       connectionStatus("Disconnected");
     }
@@ -287,7 +332,11 @@ $("connect").addEventListener("click", async () => {
 });
 $("pause").addEventListener("click", () => {
   state.paused = !state.paused;
-  if (!state.paused) { state.displayed = state.samples.slice(); refreshDisplay(); }
+  if (!state.paused) {
+    state.viewing = null;
+    state.displayed = state.samples.slice();
+    refreshDisplay();
+  }
   updateControls();
   poll();
 });
@@ -317,15 +366,27 @@ $("save").addEventListener("click", async () => {
     message(`Could not save plot: ${error}`, "error");
   }
 });
+$("download").addEventListener("click", async () => {
+  try {
+    const result = await api.download_recordings();
+    if (result.error) toast(`Could not download: ${result.error}`, true);
+    else {
+      state.downloading = true;
+      updateControls();
+    }
+  } catch (error) {
+    toast(`Could not download: ${error}`, true);
+  }
+});
 $("copy").addEventListener("click", async () => {
   $("copy").disabled = true;
   try {
     const result = await api.copy_plot(measurementImage());
-    if (result.error) copyFeedback(`Could not copy image: ${result.error}`, true);
-    else if (result.ok) copyFeedback("Plot and measurements copied to clipboard.");
-    else copyFeedback("Could not copy image: no confirmation received.", true);
+    if (result.error) toast(`Could not copy image: ${result.error}`, true);
+    else if (result.ok) toast("Plot and measurements copied to clipboard.");
+    else toast("Could not copy image: no confirmation received.", true);
   } catch (error) {
-    copyFeedback(`Could not copy image: ${error}`, true);
+    toast(`Could not copy image: ${error}`, true);
   } finally {
     $("copy").disabled = false;
   }

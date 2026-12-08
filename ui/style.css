@@ -52,6 +52,14 @@ button.primary:hover:not(:disabled) { background: #2097cd; }
 .info-icon svg { width: 16px; height: 16px; }
 .side-footer { margin-top: auto; color: #929292; font-size: 9px; letter-spacing: 1px; line-height: 1.8; }
 .side-footer span { color: #707070; }
+.memory-card { margin-top: 18px; }
+.memory-heading { padding: 0 3px 10px; }
+.memory-card > button { width: 100%; }
+.recordings { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; max-height: 190px; overflow-y: auto; }
+.recordings[hidden] { display: none; }
+.recording-item { flex-direction: column; align-items: flex-start; gap: 3px; padding: 8px 10px; width: 100%; }
+.recording-item strong { font-size: 12px; color: #e8e8e8; font-weight: 600; }
+.recording-item span { font-size: 10px; color: #9a9a9a; white-space: normal; text-align: left; }
 .main-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 19px 22px 0; }
 .plot-heading { display: flex; justify-content: space-between; align-items: end; padding-bottom: 15px; }
 h1 { margin: 5px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -.3px; }

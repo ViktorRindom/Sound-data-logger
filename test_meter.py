@@ -1,6 +1,10 @@
 import unittest
+from datetime import datetime
 
 from meter import StreamParser
+
+# One dBA record: metadata 2025-12-08 14:30:00, 2 s interval, samples 48.7 and 51.3 dB.
+DUMP = bytes.fromhex("bb 00 70 aa 25 12 08 14 30 00 02 ac 04 87 05 13 dd")
 
 
 class StreamParserTests(unittest.TestCase):
@@ -36,6 +40,48 @@ class StreamParserTests(unittest.TestCase):
         self.assertEqual(parser.range_status, "UNDER")
         parser.feed(bytes.fromhex("a5 11"))
         self.assertEqual(parser.range_status, "in range")
+
+    def test_recording_dump_between_live_packets(self):
+        parser = StreamParser()
+        readings = parser.feed(bytes.fromhex("a5 0d 04 87 a5 0b 00") + DUMP + bytes.fromhex("a5 0d 05 00 a5 0b 00"))
+        self.assertEqual(readings, [48.7, 50.0])
+        self.assertEqual(len(parser.recordings), 1)
+        record = parser.recordings[0]
+        self.assertEqual(record["weighting"], "A")
+        self.assertEqual(record["interval_seconds"], 2)
+        self.assertEqual(record["samples"], [
+            [datetime(2025, 12, 8, 14, 30, 0), 48.7],
+            [datetime(2025, 12, 8, 14, 30, 2), 51.3],
+        ])
+
+    def test_recording_dump_fed_byte_by_byte(self):
+        parser = StreamParser()
+        for index in range(len(DUMP)):
+            parser.feed(DUMP[index:index + 1])
+        self.assertEqual(len(parser.recordings[0]["samples"]), 2)
+
+    def test_trailing_garbage_byte_is_discarded(self):
+        dump = bytes.fromhex("bb 00 71 aa 25 12 08 14 30 00 02 ac 04 87 05 13 04 dd")
+        parser = StreamParser()
+        parser.feed(dump)
+        self.assertEqual([value for _, value in parser.recordings[0]["samples"]], [48.7, 51.3])
+
+    def test_empty_memory_dump(self):
+        parser = StreamParser()
+        parser.feed(bytes.fromhex("bb 00 64 aa dd"))
+        self.assertEqual(parser.recordings, [])
+
+    def test_hour_flag_nibble_is_masked_and_dbc_weighting(self):
+        dump = bytes.fromhex("bb 00 6d cc 25 12 08 30 30 00 01 ac 04 87 dd")
+        parser = StreamParser()
+        parser.feed(dump)
+        record = parser.recordings[0]
+        self.assertEqual(record["weighting"], "C")
+        self.assertEqual(record["samples"][0][0], datetime(2025, 12, 8, 10, 30, 0))
+
+    def test_corrupt_dump_is_reported(self):
+        with self.assertRaisesRegex(ValueError, "Unexpected recording dump byte"):
+            StreamParser().feed(bytes.fromhex("bb 00 70 04 87"))
 
 
 if __name__ == "__main__":

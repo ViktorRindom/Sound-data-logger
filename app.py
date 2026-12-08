@@ -43,6 +43,9 @@ class AppApi:
     def clear_pending(self):
         return self._meter.clear_pending()
 
+    def download_recordings(self):
+        return self._meter.request_recordings()
+
     def save_plot(self, data_url):
         try:
             data = decode_png(data_url)

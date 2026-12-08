@@ -1,7 +1,7 @@
 """Read live display measurements from an RS-8852 sound meter."""
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 import sys
 import time
 
@@ -15,6 +15,84 @@ PACKET_LENGTHS = {
     0x1C: 1, 0x1F: 0, 0x30: 0, 0x40: 0, 0x4B: 0, 0x4C: 0,
 }
 
+REQUEST_RECORDINGS = b"\xac"
+
+
+def bcd(byte):
+    high, low = byte >> 4, byte & 0x0F
+    if high > 9 or low > 9:
+        raise ValueError(f"Invalid BCD byte 0x{byte:02x}")
+    return high * 10 + low
+
+
+def decode_level(high_byte, low_byte):
+    return (bcd(high_byte) * 100 + bcd(low_byte)) / 10
+
+
+class RecordingDump:
+    """Parses the 0xBB memory dump the meter sends after REQUEST_RECORDINGS."""
+
+    def __init__(self, length_field):
+        self.expected = (length_field[0] << 8 | length_field[1]) - 100
+        self.consumed = 0
+        self.records = []
+        self.current = None
+        self.metadata = None
+
+    def _finish_record(self):
+        if self.current is None:
+            return
+        raw = self.current.pop("raw")
+        if len(raw) % 2:
+            raw = raw[:-1]  # the meter appends a stray half-sample byte
+        start = self.current.pop("start_datetime")
+        interval = self.current["interval_seconds"]
+        self.current["samples"] = [
+            [start + timedelta(seconds=index * interval), decode_level(raw[position], raw[position + 1])]
+            for index, position in enumerate(range(0, len(raw), 2))
+        ]
+        self.records.append(self.current)
+        self.current = None
+
+    def _finish_metadata(self):
+        meta = self.metadata
+        self.metadata = None
+        # The meter has a 12-hour clock; the hour byte's high bits are an
+        # undocumented flag (observed 0x20/0x30), so AM/PM is not available.
+        hour = bcd(meta[3] & 0x1F)
+        self.current["start_datetime"] = datetime(
+            2000 + bcd(meta[0]), bcd(meta[1]), bcd(meta[2]), hour, bcd(meta[4]), bcd(meta[5])
+        )
+        interval = bcd(meta[6])
+        self.current["interval_seconds"] = interval if interval > 0 else 1
+        self.current["raw"] = bytearray()
+
+    def feed_byte(self, byte):
+        """Consumes one dump byte; returns True when the dump is complete."""
+        if self.metadata is not None:
+            self.metadata.append(byte)
+            self.consumed += 1
+            if len(self.metadata) == 7:
+                self._finish_metadata()
+            return False
+        if byte == 0xDD:
+            self._finish_record()
+            return True
+        if byte in (0xAA, 0xCC):
+            self._finish_record()
+            self.consumed += 1
+            if self.expected > self.consumed:
+                self.current = {"weighting": "A" if byte == 0xAA else "C"}
+                self.metadata = bytearray()
+            return False
+        if byte == 0xAC:
+            return False
+        if self.current is None or "raw" not in self.current:
+            raise ValueError(f"Unexpected recording dump byte 0x{byte:02x}")
+        self.current["raw"].append(byte)
+        self.consumed += 1
+        return False
+
 
 class StreamParser:
     def __init__(self):
@@ -23,11 +101,24 @@ class StreamParser:
         self.range_status = "unknown"
         self.frequency_weighting = "unknown"
         self.time_weighting = "unknown"
+        self.dump = None
+        self.recordings = None
 
     def feed(self, data):
         self.buffer.extend(data)
         readings = []
         while self.buffer:
+            if self.dump is not None:
+                if self.dump.feed_byte(self.buffer.pop(0)):
+                    self.recordings = self.dump.records
+                    self.dump = None
+                continue
+            if self.buffer[0] == 0xBB:
+                if len(self.buffer) < 3:
+                    break
+                self.dump = RecordingDump(self.buffer[1:3])
+                del self.buffer[:3]
+                continue
             if self.buffer[0] != 0xA5:
                 del self.buffer[0]
                 continue

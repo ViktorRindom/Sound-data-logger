@@ -60,6 +60,7 @@ useful measurements on them.
 
 ## Current scope
 
-Live USB reading and an initial plot exist. Stored-recording download, saved
-sessions, annotations and data export are future work. The numbered
-implementation queue is maintained in [TODO.md](TODO.md).
+Live USB reading, plotting and downloading of stored recordings exist.
+Saved sessions, annotations, data export and software control of meter
+settings are future work. The numbered implementation queue is maintained in
+[TODO.md](TODO.md).

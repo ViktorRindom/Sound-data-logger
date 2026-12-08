@@ -12,6 +12,7 @@ class FakeSerial:
     def __init__(self):
         self.data = queue.Queue()
         self.closed = False
+        self.writes = []
 
     def read(self, _size):
         try:
@@ -21,6 +22,9 @@ class FakeSerial:
         if isinstance(data, Exception):
             raise data
         return data
+
+    def write(self, data):
+        self.writes.append(data)
 
     def close(self):
         self.closed = True
@@ -85,6 +89,37 @@ class MeterConnectionTests(unittest.TestCase):
             self.meter.connected_at = time.monotonic() - 6
         self.assertTrue(self.meter.get_updates()["waiting"])
         self.assertFalse(self.meter.get_updates()["has_reading"])
+
+    def test_download_requests_and_delivers_recordings(self):
+        self.assertIn("error", self.meter.request_recordings())
+        with patch("device.serial.Serial", return_value=self.port):
+            self.meter.connect("COM5")
+        self.assertEqual(self.meter.request_recordings(), {"ok": True})
+        self.assertIn("error", self.meter.request_recordings())
+        self.wait_for(lambda: b"\xac" in self.port.writes)
+        self.assertTrue(self.meter.get_updates()["downloading"])
+        self.port.data.put(bytes.fromhex("bb 00 70 aa 25 12 08 14 30 00 02 ac 04 87 05 13 dd"))
+        self.wait_for(lambda: self.meter.recordings is not None)
+        update = self.meter.get_updates()
+        self.assertFalse(update["downloading"])
+        record = update["recordings"][0]
+        self.assertEqual(record["weighting"], "A")
+        self.assertEqual(record["interval_seconds"], 2)
+        self.assertEqual(record["start"], "2025-12-08 14:30:00")
+        self.assertEqual([value for _, value in record["samples"]], [48.7, 51.3])
+        self.assertEqual(record["samples"][1][0] - record["samples"][0][0], 2000)
+        self.assertIsNone(self.meter.get_updates()["recordings"])
+
+    def test_download_timeout_reports_error_and_recovers(self):
+        with patch("device.serial.Serial", return_value=self.port):
+            self.meter.connect("COM5")
+        with patch("device.DOWNLOAD_ATTEMPTS", 2), patch("device.RESEND_INTERVAL", 0.01):
+            self.meter.request_recordings()
+            self.wait_for(lambda: self.meter.download_error is not None)
+        update = self.meter.get_updates()
+        self.assertIn("did not send", update["download_error"])
+        self.assertFalse(update["downloading"])
+        self.assertEqual(self.meter.request_recordings(), {"ok": True})
 
 
 if __name__ == "__main__":
