@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sound Data Logger</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span><span>SOUND <strong>LOGGER</strong><small>RS-8852</small></span></div>
+    <div class="toolbar-group connection">
+      <label for="port">METER PORT</label>
+      <select id="port" aria-label="Meter COM port"><option value="">Searching…</option></select>
+      <button id="refresh" class="icon-button" title="Refresh ports" aria-label="Refresh ports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+      <button id="connect" class="primary">Connect</button>
+    </div>
+    <div class="toolbar-group actions">
+      <button id="pause" disabled><svg id="icon-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg><svg id="icon-play" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg><span id="pause-label">Pause</span></button>
+      <button id="clear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>Clear</button>
+      <button id="copy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy image</button>
+      <button id="save"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Save plot</button>
+    </div>
+    <div id="connection-state" class="connection-state"><span class="led"></span><span>Disconnected</span></div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <div class="sidebar-heading">LIVE INPUT <span>01</span></div>
+      <section class="channel-card">
+        <div class="channel-title"><span class="channel-marker">A</span> SOUND LEVEL</div>
+        <div class="reading"><span id="current">—</span><small>dB</small></div>
+        <div class="channel-subtitle">CURRENT DISPLAY</div>
+        <div class="divider"></div>
+        <div class="setting"><span>Frequency</span><strong id="frequency">—</strong></div>
+        <div class="setting"><span>Response</span><strong id="weighting">—</strong></div>
+        <div class="setting"><span>Range</span><strong id="range">Unknown</strong></div>
+      </section>
+      <div class="side-note"><span class="info-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></span><span>Press <strong>SETUP</strong> on the powered-on meter to enable USB data.</span></div>
+      <div class="side-footer">LIVE MONITOR<br><span>RS PRO · RS-8852</span></div>
+    </aside>
+
+    <section class="main-panel">
+      <div class="plot-heading">
+        <div><span class="eyebrow">MEASUREMENT VIEW</span><h1>Sound level <span>/ time</span></h1></div>
+        <div class="plot-meta"><span class="trace-key"></span> DISPLAY READING <span class="meta-separator">|</span> LOCAL TIME</div>
+      </div>
+      <div class="chart-frame">
+        <canvas id="chart" aria-label="Sound level over time" role="img"></canvas>
+        <div id="empty" class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div><strong>Waiting for measurements</strong><span>Connect your meter to begin.</span></div>
+      </div>
+      <div class="bottom-panel">
+        <div class="metrics-title"><span class="eyebrow">MEASUREMENTS</span><span>Displayed readings</span></div>
+        <div class="metric"><span>MINIMUM</span><strong id="min">—</strong><small>dB</small></div>
+        <div class="metric"><span>MAXIMUM</span><strong id="max">—</strong><small>dB</small></div>
+        <div class="metric"><span>ARITHMETIC MEAN</span><strong id="mean">—</strong><small>dB</small></div>
+        <div class="metric count"><span>READINGS</span><strong id="count">0</strong><small>samples</small></div>
+      </div>
+      <footer class="statusbar"><span id="message" role="status">Select a port and connect your meter.</span><span>Mean is not Leq · UNDER/OVER readings are out of range</span></footer>
+    </section>
+  </main>
+  <div id="copy-feedback" class="copy-feedback" role="status" hidden></div>
+</body>
+</html>
