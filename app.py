@@ -46,6 +46,12 @@ class AppApi:
     def download_recordings(self):
         return self._meter.request_recordings()
 
+    def set_setting(self, name, value):
+        return self._meter.set_setting(name, value)
+
+    def power_off(self):
+        return self._meter.power_off()
+
     def save_plot(self, data_url):
         try:
             data = decode_png(data_url)
@@ -59,6 +65,23 @@ class AppApi:
             Path(path[0] if isinstance(path, (tuple, list)) else path).write_bytes(data)
             return {"ok": True}
         except (binascii.Error, OSError, ValueError) as error:
+            return {"error": str(error)}
+
+    def save_csv(self, text):
+        if not isinstance(text, str) or not text.startswith("timestamp;sound_level_db"):
+            return {"error": "Invalid CSV data."}
+        try:
+            path = self._window.create_file_dialog(
+                webview.FileDialog.SAVE,
+                save_filename="sound-data.csv",
+                file_types=("CSV file (*.csv)",),
+            )
+            if not path:
+                return {"cancelled": True}
+            target = Path(path[0] if isinstance(path, (tuple, list)) else path)
+            target.write_text(text, encoding="utf-8-sig", newline="")
+            return {"ok": True}
+        except (OSError, ValueError) as error:
             return {"error": str(error)}
 
     def copy_plot(self, data_url):

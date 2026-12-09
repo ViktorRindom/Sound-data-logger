@@ -7,7 +7,8 @@ const state = {
   samples: [], displayed: [], paused: false, connected: false,
   polling: false, busy: false, clearing: false, generation: 0,
   range: "unknown", frequency: "unknown", weighting: "unknown",
-  recordings: [], viewing: null, downloading: false
+  recordings: [], viewing: null, downloading: false,
+  markers: [], prevRecording: null
 };
 let api;
 
@@ -22,7 +23,11 @@ function connectionStatus(text, kind = "") {
 }
 
 function number(value) {
-  return value == null ? "—" : value.toFixed(1);
+  return value == null ? "—" : value.toFixed(1).replace(".", ",");
+}
+
+function count(value) {
+  return value.toLocaleString("da-DK");
 }
 
 function statistics(samples) {
@@ -36,10 +41,11 @@ function statistics(samples) {
   return { min, max, mean: sum / samples.length };
 }
 
+const pad2 = (value, width = 2) => String(value).padStart(width, "0");
+
 function clock(timestamp) {
-  return new Date(timestamp).toLocaleTimeString([], {
-    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
-  });
+  const date = new Date(timestamp);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 }
 
 function drawChart() {
@@ -95,6 +101,58 @@ function drawChart() {
       `Min ${number(stats.min)}   Max ${number(stats.max)}   Mean ${number(stats.mean)} dB (not Leq)`,
       left, 20
     );
+    // Hatch the time regions with UNDER/OVER (unreliable) readings:
+    // amber "\" = UNDER, red "/" = OVER.
+    const unreliableRuns = [];
+    let currentRun = null;
+    samples.forEach((sample, index) => {
+      const flag = sample[2] || 0;
+      if (flag) {
+        if (!currentRun || currentRun.flag !== flag) {
+          if (currentRun) unreliableRuns.push(currentRun);
+          currentRun = { flag, first: index, last: index };
+        } else {
+          currentRun.last = index;
+        }
+      } else if (currentRun) {
+        unreliableRuns.push(currentRun);
+        currentRun = null;
+      }
+    });
+    if (currentRun) unreliableRuns.push(currentRun);
+    if (unreliableRuns.length) {
+      context.save();
+      for (const run of unreliableRuns) {
+        const under = run.flag === 1;
+        context.strokeStyle = under ? "rgba(255, 178, 100, 0.25)" : "rgba(242, 123, 114, 0.3)";
+        const x0 = x(samples[Math.max(0, run.first - 1)][0]);
+        const x1 = Math.max(x(samples[Math.min(samples.length - 1, run.last + 1)][0]), x0 + 2);
+        context.save();
+        context.beginPath();
+        context.rect(x0, top, x1 - x0, height);
+        context.clip();
+        context.beginPath();
+        for (let px = x0 - height; px < x1; px += 7) {
+          if (under) {
+            context.moveTo(px, top);
+            context.lineTo(px + height, top + height);
+          } else {
+            context.moveTo(px, top + height);
+            context.lineTo(px + height, top);
+          }
+        }
+        context.stroke();
+        context.restore();
+      }
+      context.restore();
+      const parts = [];
+      if (unreliableRuns.some((run) => run.flag === 1)) parts.push("amber = UNDER");
+      if (unreliableRuns.some((run) => run.flag === 2)) parts.push("red = OVER");
+      context.fillStyle = "#c29b70";
+      context.textAlign = "right";
+      context.fillText(`Hatched: ${parts.join(" · ")} — readings may be unreliable`, w - right, 20);
+      context.textAlign = "left";
+    }
     context.strokeStyle = "#53cbff";
     context.lineWidth = 1.8;
     context.beginPath();
@@ -106,9 +164,20 @@ function drawChart() {
     const last = samples[samples.length - 1];
     context.fillStyle = "#84e1ff";
     context.beginPath(); context.arc(x(last[0]), y(last[1]), 3, 0, 2 * Math.PI); context.fill();
-    context.fillStyle = "#c29b70";
-    context.textAlign = "right";
-    context.fillText("UNDER/OVER readings may be unreliable", w - right, 20);
+  }
+  // Recording start/stop markers (live timeline only).
+  for (const [t, started] of state.markers) {
+    if (t < start || t > end) continue;
+    const px = x(t);
+    context.strokeStyle = "#ff5f55";
+    context.setLineDash([5, 4]);
+    context.beginPath(); context.moveTo(px, top); context.lineTo(px, top + height); context.stroke();
+    context.setLineDash([]);
+    context.fillStyle = "#ff8f87";
+    context.font = "10px Segoe UI, sans-serif";
+    context.textAlign = "left";
+    context.fillText(started ? "● REC" : "■ REC stop", px + 4, top + 12);
+    context.font = "11px Segoe UI, sans-serif";
   }
 }
 
@@ -117,7 +186,7 @@ function refreshDisplay() {
   $("min").textContent = stats ? number(stats.min) : "—";
   $("max").textContent = stats ? number(stats.max) : "—";
   $("mean").textContent = stats ? number(stats.mean) : "—";
-  $("count").textContent = state.displayed.length.toLocaleString();
+  $("count").textContent = count(state.displayed.length);
   $("empty").hidden = state.displayed.length > 0;
   drawChart();
 }
@@ -157,7 +226,7 @@ function measurementImage() {
     ["MINIMUM", stats ? `${number(stats.min)} dB` : "—"],
     ["MAXIMUM", stats ? `${number(stats.max)} dB` : "—"],
     ["ARITHMETIC MEAN", stats ? `${number(stats.mean)} dB` : "—"],
-    ["READINGS", `${state.displayed.length.toLocaleString()} samples`],
+    ["READINGS", `${count(state.displayed.length)} samples`],
   ];
   const column = width / metrics.length;
   metrics.forEach(([label, value], index) => {
@@ -177,13 +246,15 @@ function measurementImage() {
 }
 
 let feedbackTimer;
-function toast(text, isError = false) {
+function toast(text, kind = "") {
   const feedback = $("copy-feedback");
   clearTimeout(feedbackTimer);
   feedback.textContent = text;
-  feedback.className = `copy-feedback${isError ? " error" : ""}`;
+  feedback.className = `copy-feedback${kind === true ? " error" : kind === "warning" ? " warning" : ""}`;
   feedback.hidden = false;
-  if (!isError) feedbackTimer = setTimeout(() => { feedback.hidden = true; }, 4000);
+  if (kind !== true) {
+    feedbackTimer = setTimeout(() => { feedback.hidden = true; }, kind === "warning" ? 12000 : 4000);
+  }
 }
 
 function renderRecordings() {
@@ -193,10 +264,11 @@ function renderRecordings() {
   state.recordings.forEach((recording, index) => {
     const item = document.createElement("button");
     item.className = "recording-item";
+    item.title = "View this recording in the plot; press Resume to return to live readings";
     const title = document.createElement("strong");
     title.textContent = recording.start || "Unknown start time";
     const detail = document.createElement("span");
-    detail.textContent = `${recording.samples.length} samples · dB${recording.weighting} · every ${recording.interval_seconds}s`;
+    detail.textContent = `${count(recording.samples.length)} samples · dB${recording.weighting} · every ${recording.interval_seconds}s`;
     item.append(title, detail);
     item.addEventListener("click", () => viewRecording(index));
     list.append(item);
@@ -213,12 +285,39 @@ function viewRecording(index) {
   message(`Viewing recording ${state.viewing}. Press Resume for live readings.`);
 }
 
+const SETTING_CONTROLS = ["frequency_weighting", "time_weighting", "mode", "level_range"];
+
+function updateSegmented(name, value, adjusting, connected) {
+  const group = $(`ctl-${name}`);
+  group.classList.toggle("busy", adjusting === name);
+  for (const button of group.querySelectorAll("button")) {
+    button.classList.toggle("active", connected && button.dataset.value === String(value));
+    button.disabled = !connected || adjusting !== null;
+  }
+}
+
+async function applySetting(name, value) {
+  try {
+    const result = await api.set_setting(name, value);
+    if (result.error) toast(`Could not change the setting: ${result.error}`, true);
+  } catch (error) {
+    toast(`Could not change the setting: ${error}`, true);
+  }
+  poll();
+}
+
 function updateControls() {
   $("connect").textContent = state.connected ? "Disconnect" : "Connect";
+  $("connect").title = state.connected
+    ? "Close the connection to the meter; plotted readings stay on screen"
+    : "Open a connection to the meter on the selected port";
   $("connect").disabled = state.busy || (!state.connected && !$("port").value);
   $("port").disabled = state.connected || state.busy;
   $("refresh").disabled = state.connected || state.busy;
   $("pause").disabled = !state.connected && !state.paused;
+  $("pause").title = state.paused
+    ? "Show the readings buffered while paused and continue live plotting"
+    : "Freeze the plot; new readings keep buffering in the background";
   $("pause-label").textContent = state.paused ? "Resume" : "Pause";
   $("icon-pause").toggleAttribute("hidden", state.paused);
   $("icon-play").toggleAttribute("hidden", !state.paused);
@@ -258,28 +357,48 @@ async function poll() {
     state.weighting = update.weighting;
     $("range").textContent = !update.connected || update.range === "unknown" ? "Unknown" : update.range;
     $("range").className = update.connected && ["UNDER", "OVER"].includes(update.range) ? "warning" : "";
-    $("frequency").textContent = !update.connected || update.frequency === "unknown" ? "—" : `dB${update.frequency}`;
-    $("weighting").textContent = !update.connected || update.weighting === "unknown" ? "—" : update.weighting;
     if (update.samples.length) {
       for (const sample of update.samples) state.samples.push(sample);
       $("current").textContent = number(state.samples[state.samples.length - 1][1]);
       if (!state.paused) { state.displayed = state.samples.slice(); refreshDisplay(); }
     }
     state.downloading = update.downloading;
-    if (update.download_error) toast(`Download failed: ${update.download_error}`, true);
+    if (update.connected && update.recording !== null) {
+      if (state.prevRecording !== null && update.recording !== state.prevRecording) {
+        state.markers.push([Date.now(), update.recording ? 1 : 0]);
+        if (!state.paused) drawChart();
+      }
+      state.prevRecording = update.recording;
+    } else if (!update.connected) {
+      state.prevRecording = null;
+    }
+    for (const name of SETTING_CONTROLS) {
+      updateSegmented(name, update[name === "frequency_weighting" ? "frequency" : name === "time_weighting" ? "weighting" : name], update.adjusting, update.connected);
+    }
+    $("record-label").textContent = update.connected && update.recording ? "Stop recording" : "Start recording";
+    $("record").classList.toggle("recording", update.connected && update.recording === true);
+    $("record").disabled = !update.connected || update.adjusting !== null;
+    $("poweroff").disabled = !update.connected || update.adjusting !== null;
+    $("memory-note").hidden = !(update.connected && update.memory_full === true);
+    $("battery").hidden = !(update.connected && update.battery_low === true);
+    if (update.setting_applied) toast("Meter setting updated.");
+    if (update.setting_error) toast(update.setting_error, true);
+    if (update.powered_off) toast("The meter has powered off.");
+    if (update.clock_warning) toast(`The meter's clock is off by about ${update.clock_warning} min, so its recordings get wrong timestamps. To set it: hold SETUP while powering the meter on (see README).`, "warning");
+    if (update.download_error) toast(`Could not load recordings: ${update.download_error}`, true);
     if (update.recordings) {
       state.recordings = update.recordings;
       renderRecordings();
       toast(update.recordings.length
-        ? `Downloaded ${update.recordings.length} recording${update.recordings.length === 1 ? "" : "s"}.`
+        ? `Loaded ${update.recordings.length} recording${update.recordings.length === 1 ? "" : "s"} from the meter.`
         : "The meter has no stored recordings.");
     }
     if (update.error) {
       connectionStatus("Connection error", "error");
       message(`Meter error: ${update.error}`, "error");
     } else if (update.connected && update.downloading) {
-      connectionStatus("Downloading", "connected");
-      message("Downloading recordings from the meter…");
+      connectionStatus("Loading recordings", "connected");
+      message("Loading recordings from the meter…");
     } else if (update.connected && update.waiting) {
       connectionStatus("Waiting for data", "error");
       message("No readings for 5 seconds. Check the meter and press SETUP while it is on.", "warning");
@@ -345,6 +464,7 @@ $("clear").addEventListener("click", async () => {
   state.generation++;
   state.samples = [];
   state.displayed = [];
+  state.markers = [];
   $("current").textContent = "—";
   refreshDisplay();
   try {
@@ -366,16 +486,55 @@ $("save").addEventListener("click", async () => {
     message(`Could not save plot: ${error}`, "error");
   }
 });
+for (const name of SETTING_CONTROLS) {
+  for (const button of $(`ctl-${name}`).querySelectorAll("button")) {
+    button.disabled = true;
+    button.addEventListener("click", () => applySetting(name, name === "recording" ? button.dataset.value === "true" : button.dataset.value));
+  }
+}
+$("record").addEventListener("click", () => applySetting("recording", !$("record").classList.contains("recording")));
+$("poweroff").addEventListener("click", async () => {
+  if (!window.confirm("Power off the meter?")) return;
+  try {
+    const result = await api.power_off();
+    if (result.error) toast(`Could not power off: ${result.error}`, true);
+    else toast("Powering off the meter…");
+  } catch (error) {
+    toast(`Could not power off: ${error}`, true);
+  }
+});
 $("download").addEventListener("click", async () => {
   try {
     const result = await api.download_recordings();
-    if (result.error) toast(`Could not download: ${result.error}`, true);
+    if (result.error) toast(`Could not load recordings: ${result.error}`, true);
     else {
       state.downloading = true;
       updateControls();
     }
   } catch (error) {
-    toast(`Could not download: ${error}`, true);
+    toast(`Could not load recordings: ${error}`, true);
+  }
+});
+function csvContent() {
+  const lines = ["timestamp;sound_level_db"];
+  for (const [t, value] of state.displayed) {
+    const d = new Date(t);
+    lines.push(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())},${pad2(d.getMilliseconds(), 3)};${value.toFixed(1).replace(".", ",")}`);
+  }
+  return lines.join("\r\n") + "\r\n";
+}
+
+$("csv").addEventListener("click", async () => {
+  if (!state.displayed.length) {
+    toast("Nothing to export yet.", true);
+    return;
+  }
+  try {
+    const result = await api.save_csv(csvContent());
+    if (result.error) toast(`Could not export CSV: ${result.error}`, true);
+    else if (result.ok) toast(`Exported ${count(state.displayed.length)} readings as CSV.`);
+  } catch (error) {
+    toast(`Could not export CSV: ${error}`, true);
   }
 });
 $("copy").addEventListener("click", async () => {

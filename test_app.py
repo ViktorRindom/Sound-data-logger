@@ -39,6 +39,24 @@ class AppApiTests(unittest.TestCase):
         image = base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()
         self.assertEqual(api.save_plot("data:image/png;base64," + image), {"cancelled": True})
 
+    def test_save_csv_writes_selected_file(self):
+        csv = "timestamp;sound_level_db\r\n2026-12-09 07:40:00,000;48,7\r\n"
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "data.csv"
+            api = AppApi()
+            api._window = Mock()
+            api._window.create_file_dialog.return_value = str(path)
+            self.assertEqual(api.save_csv(csv), {"ok": True})
+            self.assertEqual(path.read_bytes(), csv.encode("utf-8-sig"))
+
+    def test_save_csv_rejects_bad_input_and_handles_cancel(self):
+        api = AppApi()
+        api._window = Mock()
+        self.assertIn("error", api.save_csv(123))
+        self.assertIn("error", api.save_csv("not;a;header\r\n"))
+        api._window.create_file_dialog.return_value = None
+        self.assertEqual(api.save_csv("timestamp;sound_level_db\r\n"), {"cancelled": True})
+
     def test_copy_plot_places_a_dib_on_the_clipboard(self):
         api = AppApi()
         api._window = Mock()

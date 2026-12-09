@@ -28,8 +28,11 @@ useful measurements on them.
 - Capture timestamps and preserve available meter settings and units,
   including frequency and time weighting.
 - Clearly indicate missing, invalid, UNDER and OVER readings. Readings outside
-  the selected meter range must not be presented as reliable measurements.
-- Start and stop logging, and save and reopen measurement sessions.
+  the selected meter range must not be presented as reliable measurements:
+  they are drawn over a hatched background on the plot (amber = UNDER,
+  red = OVER) with a legend that appears only when such readings are shown.
+- Start and stop logging from the software.
+- Hovering any control shows a brief explanation of what it does.
 
 ## Plots
 
@@ -39,12 +42,11 @@ useful measurements on them.
   display is paused and appear when it resumes.
 - Provide **Clear**: remove plotted and buffered readings and reset plot
   statistics without changing the meter or deleting its stored recordings.
-- Show minimum, maximum and average values, and allow individual points to be
-  selected and annotated.
+- Show minimum, maximum and average values.
 - Label an arithmetic average of decibel readings as such; do not identify it
   as an equivalent continuous sound level (Leq).
-- Export measurement data and annotated plots. The exact data and image
-  formats remain to be decided.
+- Export measurement data as CSV and plots as PNG images or clipboard
+  pictures.
 - Copy an image containing the displayed plot and its measurement summary to
   the Windows clipboard.
 
@@ -60,7 +62,8 @@ useful measurements on them.
 
 ## Current scope
 
-Live USB reading, plotting and downloading of stored recordings exist.
-Saved sessions, annotations, data export and software control of meter
-settings are future work. The numbered implementation queue is maintained in
-[TODO.md](TODO.md).
+Live USB reading, plotting, loading of stored recordings, CSV export, and
+software control of the meter's settings (weighting, response, range, Max/Min
+mode, recording, power off) exist. Saving and reopening sessions in the app
+and point annotations were considered and dropped. The numbered
+implementation queue is maintained in [TODO.md](TODO.md).

@@ -12,14 +12,23 @@ class StreamParserTests(unittest.TestCase):
         parser = StreamParser()
         self.assertEqual(parser.feed(bytes.fromhex("ff a5 0d 04")), [])
         self.assertEqual(parser.feed(bytes.fromhex("87 a5 0b")), [])
-        self.assertEqual(parser.feed(bytes.fromhex("00")), [48.7])
+        self.assertEqual(parser.feed(bytes.fromhex("00")), [[48.7, 0]])
 
     def test_bargraph_readings_are_not_display_readings(self):
         parser = StreamParser()
         self.assertEqual(
             parser.feed(bytes.fromhex("a5 0d 04 99 a5 0c a5 0d 04 87 a5 0b 00")),
-            [48.7],
+            [[48.7, 0]],
         )
+
+    def test_readings_are_flagged_with_under_or_over(self):
+        parser = StreamParser()
+        readings = parser.feed(bytes.fromhex(
+            "a5 08 a5 0d 04 87 a5 0b 00"  # UNDER
+            "a5 07 a5 0d 09 99 a5 0b 00"  # OVER
+            "a5 11 a5 0d 05 00 a5 0b 00"  # in range
+        ))
+        self.assertEqual(readings, [[48.7, 1], [99.9, 2], [50.0, 0]])
 
     def test_invalid_bcd_is_reported(self):
         with self.assertRaisesRegex(ValueError, "Invalid BCD"):
@@ -41,10 +50,26 @@ class StreamParserTests(unittest.TestCase):
         parser.feed(bytes.fromhex("a5 11"))
         self.assertEqual(parser.range_status, "in range")
 
+    def test_setting_tokens_are_tracked(self):
+        parser = StreamParser()
+        self.assertEqual((parser.mode, parser.level_range, parser.recording), ("unknown", "unknown", None))
+        parser.feed(bytes.fromhex("a5 04 a5 30 a5 0a a5 09 a5 0f"))
+        self.assertEqual(parser.mode, "MAX")
+        self.assertEqual(parser.level_range, "30-80")
+        self.assertTrue(parser.recording)
+        self.assertTrue(parser.memory_full)
+        self.assertTrue(parser.battery_low)
+        parser.feed(bytes.fromhex("a5 0e a5 40 a5 1a a5 19 a5 1f"))
+        self.assertEqual(parser.mode, "live")
+        self.assertEqual(parser.level_range, "auto")
+        self.assertFalse(parser.recording)
+        self.assertFalse(parser.memory_full)
+        self.assertFalse(parser.battery_low)
+
     def test_recording_dump_between_live_packets(self):
         parser = StreamParser()
         readings = parser.feed(bytes.fromhex("a5 0d 04 87 a5 0b 00") + DUMP + bytes.fromhex("a5 0d 05 00 a5 0b 00"))
-        self.assertEqual(readings, [48.7, 50.0])
+        self.assertEqual(readings, [[48.7, 0], [50.0, 0]])
         self.assertEqual(len(parser.recordings), 1)
         record = parser.recordings[0]
         self.assertEqual(record["weighting"], "A")
@@ -53,6 +78,16 @@ class StreamParserTests(unittest.TestCase):
             [datetime(2025, 12, 8, 14, 30, 0), 48.7],
             [datetime(2025, 12, 8, 14, 30, 2), 51.3],
         ])
+
+    def test_meter_time_is_parsed(self):
+        parser = StreamParser()
+        self.assertIsNone(parser.meter_time)
+        parser.feed(bytes.fromhex("a5 06 25 54 51"))  # flag nibble + 5:54:51
+        self.assertEqual(parser.meter_time, 5 * 3600 + 54 * 60 + 51)
+        parser.feed(bytes.fromhex("a5 06 32 00 00"))  # 12 o'clock wraps to 0
+        self.assertEqual(parser.meter_time, 0)
+        parser.feed(bytes.fromhex("a5 06 25 7f 00"))  # invalid BCD is ignored
+        self.assertIsNone(parser.meter_time)
 
     def test_recording_dump_fed_byte_by_byte(self):
         parser = StreamParser()

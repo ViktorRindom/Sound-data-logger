@@ -17,6 +17,15 @@ PACKET_LENGTHS = {
 
 REQUEST_RECORDINGS = b"\xac"
 
+COMMANDS = {
+    "power_off": b"\x33",
+    "recording": b"\x55",
+    "mode": b"\x11",
+    "time_weighting": b"\x77",
+    "level_range": b"\x88",
+    "frequency_weighting": b"\x99",
+}
+
 
 def bcd(byte):
     high, low = byte >> 4, byte & 0x0F
@@ -101,6 +110,12 @@ class StreamParser:
         self.range_status = "unknown"
         self.frequency_weighting = "unknown"
         self.time_weighting = "unknown"
+        self.mode = "unknown"
+        self.level_range = "unknown"
+        self.recording = None
+        self.memory_full = None
+        self.battery_low = None
+        self.meter_time = None
         self.dump = None
         self.recordings = None
 
@@ -138,6 +153,25 @@ class StreamParser:
                 self.frequency_weighting = {0x1B: "A", 0x1C: "C"}[token]
             if token in (0x02, 0x03):
                 self.time_weighting = {0x02: "FAST", 0x03: "SLOW"}[token]
+            if token in (0x04, 0x05, 0x0E):
+                self.mode = {0x04: "MAX", 0x05: "MIN", 0x0E: "live"}[token]
+            if token in (0x30, 0x40, 0x4B, 0x4C):
+                self.level_range = {0x30: "30-80", 0x40: "auto", 0x4B: "50-100", 0x4C: "80-130"}[token]
+            if token in (0x0A, 0x1A):
+                self.recording = token == 0x0A
+            if token in (0x09, 0x19):
+                self.memory_full = token == 0x09
+            if token in (0x0F, 0x1F):
+                self.battery_low = token == 0x0F
+            if token == 0x06:
+                try:
+                    # 12-hour clock; the hour byte's high bits are a flag.
+                    self.meter_time = (
+                        (bcd(payload[0] & 0x1F) % 12) * 3600
+                        + bcd(payload[1]) * 60 + bcd(payload[2])
+                    )
+                except ValueError:
+                    self.meter_time = None
             if token == 0x0D:
                 digits = [digit for byte in payload for digit in (byte >> 4, byte & 0x0F)]
                 if any(digit > 9 for digit in digits):
@@ -147,7 +181,8 @@ class StreamParser:
                 ) / 10
             elif token == 0x0B:
                 if self.pending_measurement is not None:
-                    readings.append(self.pending_measurement)
+                    flag = {"UNDER": 1, "OVER": 2}.get(self.range_status, 0)
+                    readings.append([self.pending_measurement, flag])
                 self.pending_measurement = None
             else:
                 self.pending_measurement = None
@@ -174,7 +209,7 @@ def main():
         with serial.Serial(args.port, 9600, timeout=1) as port:
             print("Listening for display readings; press Ctrl+C to stop.", flush=True)
             while True:
-                for reading in stream.feed(port.read(64)):
+                for reading, _flag in stream.feed(port.read(64)):
                     print(f"{datetime.now().astimezone().isoformat(timespec='milliseconds')}  {reading:.1f} dB", flush=True)
                     received += 1
                     deadline = time.monotonic() + 5

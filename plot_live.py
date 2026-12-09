@@ -82,7 +82,7 @@ class LivePlot:
     def update(self):
         try:
             data = self.port.read(min(self.port.in_waiting, 4096))
-            readings = self.parser.feed(data)
+            readings = [value for value, _flag in self.parser.feed(data)]
             if readings:
                 now = datetime.now().astimezone()
                 self.times.extend([now] * len(readings))
