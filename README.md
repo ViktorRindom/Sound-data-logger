@@ -38,7 +38,7 @@ setting without touching the device.
 
 | Version | Highlights |
 | --- | --- |
-| **v0.2.0** (unreleased) | Full meter control from the software: dBA/dBC, Fast/Slow, Live/Max/Min, level range, start/stop recording, power off. Low-battery and memory-full indicators. Layout verified across PC resolutions from 900×600 to 2560×1440. |
+| **v0.2.0** | Full meter control from the software: dBA/dBC, Fast/Slow, Live/Max/Min, level range, start/stop recording (with start/stop markers on the plot), power off. CSV export in Danish Excel format. UNDER/OVER readings visualized with hatched plot regions. Hover explanations on every control. Meter-clock check with warning on connect. Low-battery and memory-full indicators. Danish number formats and 24-hour times. Layout verified across PC resolutions from 900×600 to 2560×1440. |
 | **v0.1.0** | Meter memory: load recordings stored on the meter (REC function) with their start time, interval and weighting, and view them in the plot. |
 | **v0.0.0** | First release: live USB readings in a dark, scope-inspired WebView2 interface with plot statistics, buffered pause, clear, copy-to-clipboard, PNG export, single-file executable, and command-line tools. |
 

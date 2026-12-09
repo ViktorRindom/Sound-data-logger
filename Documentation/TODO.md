@@ -13,12 +13,13 @@ Do not edit this section unless the user explicitly requests a workflow change.
 - Order **Completed tasks** by completion timestamp, most recent first. Insert new completions at the top; retain existing task numbers and timestamps.
 - Completed tasks form a permanent user-visible completion log. Only the user may delete them; the AI must not delete completed tasks.
 
-Last assigned task number: **25**
+Last assigned task number: **26**
 
 # Outstanding tasks
 
 # Completed tasks
 
+- **#26 - Completed 2026-12-09T08:49:42+01:00:** Built the v0.2.0 release executable after a clean 42-test run and smoke-tested it against the RS-8852 (live readings in Danish format, recordings loaded); README version history finalized for the release.
 - **#25 - Completed 2026-12-09T08:41:26+01:00:** Live chart marks recording start and stop with red dashed vertical lines labelled REC, tracked from the meter's recording-state transitions and cleared by the Clear button; verified in the interface including marker rendering on the canvas.
 - **#24 - Completed 2026-12-09T08:41:26+01:00:** Displayed values use Danish formatting (comma decimals, period thousands separators) with explicit 24-hour times, and Export CSV now uses semicolons with comma decimals for Danish Excel; verified in the interface and unit tests, and README screenshots retaken with the new formats.
 - **#23 - Completed 2026-12-09T08:28:00+01:00:** Retook both README screenshots at a taller window so the entire interface is visible without scrolling — full sidebar (settings, meter control, meter memory with recordings), the complete toolbar including Export CSV, and current features such as UNDER hatching in the live view.
