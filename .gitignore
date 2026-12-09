@@ -7,10 +7,10 @@ __pycache__/
 *.so
 
 # Distribution / packaging
+# (dist/ is tracked on purpose: it holds the released SoundDataLogger.exe)
 .Python
 build/
 develop-eggs/
-dist/
 downloads/
 eggs/
 .eggs/
